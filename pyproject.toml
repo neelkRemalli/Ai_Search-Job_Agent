@@ -1,0 +1,20 @@
+[project]
+name = "ai-search-job-agent"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "langchain",
+    "langchain-groq",
+    "langchain-tavily",
+    "pydantic",
+    "python-dotenv",
+    "fastapi",
+    "uvicorn",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
