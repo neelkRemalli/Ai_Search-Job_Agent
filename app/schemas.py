@@ -1,26 +1,18 @@
-"""Validated request and response models used by the API."""
-
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl
+from pydantic import BaseModel
 
 
 class JobPosting(BaseModel):
-    model_config = ConfigDict(str_strip_whitespace=True)
+    """A job posting returned by a job search."""
 
-    title: str = Field(min_length=1)
-    company: str = Field(min_length=1)
-    location: str = Field(min_length=1)
-    url: HttpUrl
-    description: str = Field(min_length=1)
-    required_skills: list[str] = Field(default_factory=list)
+    title: str
+    company: str
+    location: str
+    url: str
+    description: str
+    required_skills: list[str]
 
 
 class JobSearchResponse(BaseModel):
+    """The jobs found in a search response."""
+
     jobs: list[JobPosting]
-
-
-class ChatRequest(BaseModel):
-    message: str = Field(min_length=1)
-
-
-class ChatResponse(BaseModel):
-    response: str

@@ -1,41 +1,32 @@
-"""Application service for invoking the job research agent."""
-
-from app.agent import create_job_agent
+from app.agent import agent
 
 
-class ServiceError(RuntimeError):
-    """Safe error suitable for displaying to an application user."""
+class ServiceError(Exception):
+    """Raised when the agent service cannot complete a request."""
 
 
-class JobResearchService:
-    def __init__(self, agent=None):
-        self._agent = agent
+def run_agent(user_request: str) -> str:
+    """Invoke the agent and return its final answer."""
 
-    def _get_agent(self):
-        if self._agent is None:
-            self._agent = create_job_agent()
-        return self._agent
+    # Reject empty requests before invoking the agent.
+    cleaned_request = user_request.strip()
+    if not cleaned_request:
+        raise ValueError("Please provide a request.")
 
-    def ask(self, message: str) -> str:
-        if not message or not message.strip():
-            raise ValueError("Please enter a message.")
-        try:
-            result = self._get_agent().invoke({"messages": [{"role": "user", "content": message.strip()}]})
-            messages = result.get("messages", [])
-            if not messages:
-                raise ValueError("Agent returned no response")
-            final_message = messages[-1]
-            response = (
-                final_message.get("content")
-                if isinstance(final_message, dict)
-                else getattr(final_message, "content", None)
-            )
-            if not isinstance(response, str) or not response.strip():
-                raise ValueError("Agent returned an empty response")
-            return response.strip()
-        except ValueError as exc:
-            if str(exc) == "Please enter a message.":
-                raise
-            raise ServiceError("The agent could not produce a response. Please try again.") from None
-        except Exception:
-            raise ServiceError("The request could not be completed. Please try again later.") from None
+    try:
+        # Send the user's request to the LangChain agent.
+        result = agent.invoke(
+            {"messages": [{"role": "user", "content": cleaned_request}]}
+        )
+
+        # Extract the final message from the returned agent state.
+        answer = result["messages"][-1].content
+
+        # Return the agent's answer.
+        return answer
+
+    except Exception as exc:
+        # Hide internal failures behind a safe service-level error.
+        raise ServiceError(
+            "The agent request failed. Please try again."
+        ) from exc

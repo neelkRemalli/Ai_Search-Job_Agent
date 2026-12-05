@@ -1,48 +1,35 @@
-"""Terminal and HTTP interfaces for the job research agent."""
+"""Independent terminal entry point for the AI Job Research Agent."""
 
-from fastapi import FastAPI, HTTPException
-
-from app.schemas import ChatRequest, ChatResponse
-from app.service import JobResearchService, ServiceError
-
-app = FastAPI(title="AI Job Research Agent", version="0.1.0")
-service = JobResearchService()
+from app.service import ServiceError, run_agent
 
 
-@app.get("/health")
-def health() -> dict[str, str]:
-    return {"status": "ok"}
+def main() -> None:
+    """Read requests from the terminal and display the agent's replies."""
 
+    print("AI Job Research Agent")
+    print("Type 'exit' or 'quit' to stop.\n")
 
-@app.post("/chat", response_model=ChatResponse)
-def chat(request: ChatRequest) -> ChatResponse:
-    try:
-        return ChatResponse(response=service.ask(request.message))
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from None
-    except ServiceError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from None
-
-
-def run_terminal() -> None:
-    print("AI Job Research Agent. Ask a question, or type 'exit' or 'quit' to leave.")
     while True:
         try:
-            message = input("You: ").strip()
+            user_request = input("You: ").strip()
         except (EOFError, KeyboardInterrupt):
             print("\nGoodbye!")
-            return
-        if message.lower() in {"exit", "quit"}:
+            break
+
+        if user_request.lower() in {"exit", "quit"}:
             print("Goodbye!")
-            return
-        if not message:
-            print("Please enter a message.")
+            break
+
+        if not user_request:
             continue
+
         try:
-            print(f"Agent: {service.ask(message)}")
-        except (ServiceError, ValueError) as exc:
-            print(f"Error: {exc}")
+            answer = run_agent(user_request)
+        except ServiceError as exc:
+            print(f"\nError: {exc}\n")
+        else:
+            print(f"\nAgent: {answer}\n")
 
 
 if __name__ == "__main__":
-    run_terminal()
+    main()

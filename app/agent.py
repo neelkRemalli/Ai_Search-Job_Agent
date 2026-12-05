@@ -1,4 +1,4 @@
-"""LangChain agent setup."""
+"""Independent review implementation of the job research agent."""
 
 from langchain.agents import create_agent
 from langchain_groq import ChatGroq
@@ -6,19 +6,28 @@ from langchain_groq import ChatGroq
 from app.config import get_settings
 from app.tools import search_jobs
 
-SYSTEM_PROMPT = (
-    "You are a helpful job research assistant. Search the web when the user asks for job listings. "
-    "For general questions, answer directly without searching. Report search failures honestly, "
-    "and never invent job postings or claim an unsuccessful search succeeded."
-)
+SYSTEM_PROMPT = """
+You are an AI job research assistant.
+
+When the user asks to find jobs, use the search_jobs tool and base your response
+on its results. Do not invent postings or claim a search succeeded if the tool
+reports a failure. When the user asks a general question that does not require
+job listings, answer directly without searching.
+"""
 
 
 def create_job_agent():
-    """Build the configured job research agent."""
+    """Build the configured Groq agent with the project's job search tool."""
     settings = get_settings()
     model = ChatGroq(
         model=settings.groq_model,
-        api_key=settings.groq_api_key,
-        temperature=0,
+        api_key=settings.groq_api_key.get_secret_value(),
     )
-    return create_agent(model, tools=[search_jobs], system_prompt=SYSTEM_PROMPT)
+    return create_agent(
+        model=model,
+        tools=[search_jobs],
+        system_prompt=SYSTEM_PROMPT,
+    )
+
+
+agent = create_job_agent()

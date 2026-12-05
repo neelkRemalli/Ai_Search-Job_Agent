@@ -1,25 +1,38 @@
-"""Tools available to the agent."""
+"""Job search tool with clear handling for unavailable search services."""
 
-from langchain_core.tools import tool
+from langchain.tools import tool
 from langchain_tavily import TavilySearch
-from langchain_tavily._utilities import TavilySearchAPIWrapper
 
 from app.config import get_settings
 
 
-@tool("search_jobs")
+def _make_search_client() -> TavilySearch:
+    """Build the Tavily client when a search is requested."""
+
+    settings = get_settings()
+    return TavilySearch(
+        max_results=5,
+        tavily_api_key=settings.tavily_api_key.get_secret_value(),
+    )
+
+
+@tool
 def search_jobs(query: str) -> str:
-    """Search the web for current job postings matching a query."""
-    if not query or not query.strip():
-        return "Please provide a non-empty job search query."
+    """Search the web for job postings and explain service failures clearly."""
+
+    cleaned_query = query.strip()
+    if not cleaned_query:
+        return "Please provide a job search query."
 
     try:
-        settings = get_settings()
-        wrapper = TavilySearchAPIWrapper(tavily_api_key=settings.tavily_api_key)
-        search = TavilySearch(api_wrapper=wrapper, max_results=8, topic="general")
-        results = search.invoke({"query": f"job postings {query.strip()}"})
-        if not results:
-            return "The search returned no job results."
-        return str(results)
-    except Exception:
-        return "Job search is temporarily unavailable. Please try again later."
+        response = _make_search_client().invoke({"query": cleaned_query})
+    except Exception as exc:
+        # Do not return credentials or a traceback to the caller. Search results
+        # should never be invented when the upstream service is unavailable.
+        error_name = type(exc).__name__
+        return (
+            "Job search is temporarily unavailable because the search service "
+            f"could not be reached ({error_name}). Please try again later."
+        )
+
+    return str(response)
