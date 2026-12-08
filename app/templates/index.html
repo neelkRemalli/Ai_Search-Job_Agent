@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f7f4">
+  <title>AI Job Research Agent</title>
+  <style>
+    :root { color-scheme: light; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #1e2a25; background: #f6f7f4; font-synthesis: none; text-rendering: optimizeLegibility; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-width: 320px; }
+    .topbar { border-bottom: 1px solid #e4e9e3; background: #fff; }
+    .topbar-inner, main { width: min(100% - 40px, 980px); margin-inline: auto; }
+    .topbar-inner { min-height: 68px; display: flex; align-items: center; gap: 12px; }
+    .mark { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 11px; color: #fff; background: #176b50; font-size: 18px; font-weight: 750; }
+    .brand { font-size: 15px; font-weight: 700; letter-spacing: -.02em; }
+    main { padding-block: 62px 80px; }
+    .intro { max-width: 670px; margin-bottom: 32px; }
+    .eyebrow { margin: 0 0 13px; color: #176b50; font-size: 12px; font-weight: 750; letter-spacing: .12em; text-transform: uppercase; }
+    h1 { margin: 0; font-size: clamp(36px, 6vw, 54px); line-height: 1.07; letter-spacing: -.055em; }
+    .lead { max-width: 600px; margin: 17px 0 0; color: #66736b; font-size: 17px; line-height: 1.65; }
+    .search-panel { padding: 22px; border: 1px solid #e0e7df; border-radius: 16px; background: #fff; box-shadow: 0 10px 30px #20392a0a; }
+    label { display: block; margin-bottom: 10px; font-size: 14px; font-weight: 700; }
+    textarea { display: block; width: 100%; min-height: 116px; resize: vertical; padding: 14px 15px; border: 1px solid #d6ded6; border-radius: 10px; outline: none; color: #1e2a25; background: #fff; font: inherit; line-height: 1.5; }
+    textarea::placeholder { color: #89948d; }
+    textarea:focus { border-color: #258260; box-shadow: 0 0 0 3px #25826020; }
+    .form-footer { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-top: 14px; }
+    .hint { color: #78847c; font-size: 12px; }
+    button { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 44px; padding: 0 18px; border: 0; border-radius: 9px; color: white; background: #176b50; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; transition: background .15s ease, transform .15s ease; }
+    button:hover:not(:disabled) { background: #10573f; transform: translateY(-1px); }
+    button:focus-visible { outline: 3px solid #25826055; outline-offset: 2px; }
+    button:disabled { cursor: wait; opacity: .7; }
+    .spinner { display: none; width: 15px; height: 15px; border: 2px solid #ffffff77; border-top-color: #fff; border-radius: 50%; animation: spin .7s linear infinite; }
+    button[aria-busy="true"] .spinner { display: inline-block; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .status { margin: 22px 0 0; padding: 13px 15px; border-radius: 9px; font-size: 14px; line-height: 1.5; }
+    .status[hidden], .results[hidden] { display: none; }
+    .status.error { color: #8d2a25; background: #fff0ee; border: 1px solid #f4d3ce; }
+    .status.note { color: #475b4e; background: #edf4ef; border: 1px solid #dbe8dd; }
+    .results { margin-top: 42px; }
+    .results-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; margin-bottom: 17px; }
+    h2 { margin: 0; font-size: 22px; letter-spacing: -.035em; }
+    .result-count { color: #748078; font-size: 13px; }
+    .job-list { display: grid; gap: 14px; }
+    .job-card { padding: 22px; border: 1px solid #e0e7df; border-radius: 13px; background: #fff; box-shadow: 0 5px 18px #20392a08; }
+    .job-title { margin: 0; font-size: 18px; line-height: 1.35; letter-spacing: -.02em; }
+    .job-meta { display: flex; flex-wrap: wrap; gap: 7px 16px; margin-top: 8px; color: #647168; font-size: 13px; }
+    .job-description { margin: 16px 0 0; color: #47544b; font-size: 14px; line-height: 1.65; white-space: pre-wrap; }
+    .skills { display: flex; flex-wrap: wrap; gap: 7px; margin: 14px 0 0; padding: 0; list-style: none; }
+    .skills li { padding: 5px 9px; border-radius: 999px; color: #275b44; background: #edf5ef; font-size: 12px; }
+    .source-link { display: inline-flex; margin-top: 17px; color: #176b50; font-size: 13px; font-weight: 700; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+    .empty { padding: 27px 22px; border: 1px dashed #cfd9d0; border-radius: 12px; color: #647168; background: #fbfcfa; text-align: center; }
+    .empty strong { display: block; margin-bottom: 5px; color: #334138; }
+    footer { margin-top: 42px; color: #7c8780; font-size: 12px; text-align: center; }
+    @media (max-width: 600px) { .topbar-inner, main { width: min(100% - 28px, 980px); } main { padding-top: 42px; } .lead { font-size: 15px; } .search-panel { padding: 16px; } .form-footer { align-items: stretch; flex-direction: column; } button { width: 100%; } .job-card { padding: 18px; } }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+  </style>
+</head>
+<body>
+  <header class="topbar"><div class="topbar-inner"><div class="mark" aria-hidden="true">J</div><div class="brand">AI Job Research Agent</div></div></header>
+  <main>
+    <section class="intro" aria-labelledby="page-title">
+      <p class="eyebrow">Your next move starts here</p>
+      <h1 id="page-title">Find work that fits.</h1>
+      <p class="lead">Describe the role you’re looking for. The research agent will search current listings and bring the relevant details together.</p>
+    </section>
+    <form class="search-panel" id="search-form">
+      <label for="query">What kind of job are you looking for?</label>
+      <textarea id="query" name="query" maxlength="500" required placeholder="For example: Remote senior Python engineer roles at climate tech companies"></textarea>
+      <div class="form-footer"><span class="hint">Be specific about role, location, experience, or skills.</span><button id="search-button" type="submit"><span class="spinner" aria-hidden="true"></span><span class="button-label">Search jobs</span></button></div>
+    </form>
+    <div id="status" class="status" role="status" aria-live="polite" hidden></div>
+    <section id="results" class="results" aria-labelledby="results-title" hidden>
+      <div class="results-heading"><h2 id="results-title">Search results</h2><span class="result-count" id="result-count"></span></div>
+      <div class="job-list" id="job-list"></div>
+    </section>
+    <footer>Results are gathered from public job listings. Always confirm details with the original source.</footer>
+  </main>
+  <script>
+    const form = document.querySelector("#search-form");
+    const queryField = document.querySelector("#query");
+    const button = document.querySelector("#search-button");
+    const statusBox = document.querySelector("#status");
+    const results = document.querySelector("#results");
+    const jobList = document.querySelector("#job-list");
+    const resultCount = document.querySelector("#result-count");
+
+    function showStatus(message, type) {
+      statusBox.textContent = message;
+      statusBox.className = `status ${type}`;
+      statusBox.hidden = false;
+    }
+
+    function addText(parent, tag, className, value) {
+      const node = document.createElement(tag);
+      if (className) node.className = className;
+      node.textContent = value;
+      parent.append(node);
+      return node;
+    }
+
+    function renderJob(job) {
+      const card = document.createElement("article");
+      card.className = "job-card";
+      addText(card, "h3", "job-title", job.title || "Job listing");
+      const meta = document.createElement("div");
+      meta.className = "job-meta";
+      if (job.company) addText(meta, "span", "", job.company);
+      if (job.location) addText(meta, "span", "", job.location);
+      if (meta.childNodes.length) card.append(meta);
+      if (job.description) addText(card, "p", "job-description", job.description);
+      if (Array.isArray(job.required_skills) && job.required_skills.length) {
+        const skills = document.createElement("ul");
+        skills.className = "skills";
+        for (const skill of job.required_skills) addText(skills, "li", "", skill);
+        card.append(skills);
+      }
+      try {
+        const source = new URL(job.url);
+        if (source.protocol === "https:" || source.protocol === "http:") {
+          const link = document.createElement("a");
+          link.className = "source-link";
+          link.href = source.href;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          link.textContent = "View original listing ↗";
+          card.append(link);
+        }
+      } catch (_) {
+        // Invalid source links are omitted.
+      }
+      jobList.append(card);
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const query = queryField.value.trim();
+      if (!query) {
+        queryField.focus();
+        showStatus("Enter a job search to get started.", "error");
+        return;
+      }
+      button.disabled = true;
+      button.setAttribute("aria-busy", "true");
+      button.querySelector(".button-label").textContent = "Searching…";
+      statusBox.hidden = true;
+      results.hidden = true;
+      jobList.replaceChildren();
+      try {
+        const response = await fetch("/ui/search", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Accept": "application/json" },
+          body: JSON.stringify({ query }),
+        });
+        let data;
+        try {
+          data = await response.json();
+        } catch (_) {
+          throw new Error("The search could not be completed. Please try again.");
+        }
+        if (!response.ok) {
+          const detail = typeof data.detail === "string" ? data.detail : "The search could not be completed. Please try again.";
+          throw new Error(detail);
+        }
+        if (data.message) showStatus(data.message, "note");
+        const jobs = Array.isArray(data.jobs) ? data.jobs : [];
+        if (jobs.length) {
+          for (const job of jobs) renderJob(job);
+          resultCount.textContent = `${jobs.length} ${jobs.length === 1 ? "listing" : "listings"}`;
+        } else {
+          const empty = document.createElement("div");
+          empty.className = "empty";
+          addText(empty, "strong", "", "No job listings found");
+          addText(empty, "span", "", "Try a different title, skill, or location.");
+          jobList.append(empty);
+          resultCount.textContent = "0 listings";
+        }
+        results.hidden = false;
+      } catch (error) {
+        showStatus(error instanceof Error ? error.message : "Something went wrong. Please try again.", "error");
+      } finally {
+        button.disabled = false;
+        button.removeAttribute("aria-busy");
+        button.querySelector(".button-label").textContent = "Search jobs";
+      }
+    });
+  </script>
+</body>
+</html>

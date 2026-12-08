@@ -3,7 +3,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from app.service import ServiceError, run_agent
+from app.service import ServiceError, run_agent, run_agent_with_tool_results
 
 
 def test_run_agent_returns_final_answer(monkeypatch):
@@ -14,6 +14,27 @@ def test_run_agent_returns_final_answer(monkeypatch):
     invoke.assert_called_once_with(
         {"messages": [{"role": "user", "content": "find jobs"}]}
     )
+
+
+def test_run_agent_with_tool_results_keeps_actual_search_output(monkeypatch):
+    invoke = Mock(
+        return_value={
+            "messages": [
+                SimpleNamespace(content="Searching..."),
+                SimpleNamespace(
+                    name="search_jobs",
+                    content='{"jobs":[{"title":"Engineer"}]}',
+                ),
+                SimpleNamespace(content="I found a few roles."),
+            ]
+        }
+    )
+    monkeypatch.setattr("app.service.agent.invoke", invoke)
+
+    answer, tool_results = run_agent_with_tool_results("find jobs")
+
+    assert answer == "I found a few roles."
+    assert tool_results == ['{"jobs":[{"title":"Engineer"}]}']
 
 
 @pytest.mark.parametrize("user_request", ["", "  "])
