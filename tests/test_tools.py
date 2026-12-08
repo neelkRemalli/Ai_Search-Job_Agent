@@ -1,9 +1,15 @@
 from unittest.mock import MagicMock, patch
 
+import pytest
 from pydantic import SecretStr
 
 from app.schemas import JobSearchResponse
-from app.tools import _make_search_client, normalize_tavily_response, search_jobs
+from app.tools import (
+    _make_search_client,
+    normalize_job_url,
+    normalize_tavily_response,
+    search_jobs,
+)
 
 
 def settings():
@@ -47,6 +53,8 @@ def test_normalize_valid_results():
         "url": "https://example.com/jobs/1",
         "description": "Build Python services.",
         "required_skills": ["Python"],
+        "posted_date": None,
+        "remote_status": "remote",
     }
 
 
@@ -100,6 +108,81 @@ def test_normalize_deduplicates_urls():
     )
     assert len(normalized.jobs) == 1
     assert normalized.jobs[0].description == "First"
+
+
+def test_normalize_deduplicates_tracking_url_variants_and_title_company():
+    normalized = normalize_tavily_response({"results": [
+        {"title": "Senior Engineer", "company": "Acme, Inc.", "url": "https://example.com/jobs/1?utm_source=x#apply", "content": "First"},
+        {"title": "Different title", "company": "Other", "url": "https://example.com/jobs/1?utm_campaign=y", "content": "Duplicate URL"},
+        {"title": "senior-engineer", "company": "ACME Inc", "url": "https://example.com/jobs/2", "content": "Duplicate title/company"},
+        {"title": "Different title", "company": "Other", "url": "https://example.com/jobs/3", "content": "Second"},
+    ]})
+    assert [job.description for job in normalized.jobs] == ["First", "Second"]
+
+
+def test_url_normalization_preserves_meaningful_parameter_order_and_path_slash():
+    assert normalize_job_url(
+        "https://example.com/job/?b=2&utm_source=search&a=1#apply"
+    ) == "https://example.com/job/?b=2&a=1"
+    assert normalize_job_url("https://example.com/job") != normalize_job_url(
+        "https://example.com/job/"
+    )
+
+
+def test_missing_date_and_remote_status_remain_unknown():
+    normalized = normalize_tavily_response({"results": [
+        {"title": "Engineer", "company": "Acme", "url": "https://example.com/1", "content": "Role details."}
+    ]})
+    assert normalized.jobs[0].posted_date is None
+    assert normalized.jobs[0].remote_status is None
+
+
+@pytest.mark.parametrize(
+    ("location", "content", "explicit", "expected"),
+    [
+        ("Remote - US", "On-site collaboration mentioned", None, "remote"),
+        ("Remote - US", "This is an on-site position", None, None),
+        ("On-site", "Remote work is mentioned as unavailable", None, "onsite"),
+        (None, "This position is not remote", None, None),
+        (None, "Remote or on-site depending on team", None, None),
+        (None, "Remote work is not available; office attendance required", None, None),
+        ("On-site", "Remote role description", "onsite", "onsite"),
+        (None, "On-site with occasional remote collaboration", None, None),
+    ],
+)
+def test_remote_status_requires_unambiguous_source_evidence(
+    location, content, explicit, expected
+):
+    result = {"title": "Role", "url": "https://example.com/role", "content": content}
+    if location is not None:
+        result["location"] = location
+    if explicit is not None:
+        result["remote_status"] = explicit
+    job = normalize_tavily_response({"results": [result]}).jobs[0]
+    assert job.remote_status == expected
+
+
+@pytest.mark.parametrize(
+    ("source_date", "expected"),
+    [
+        ("2025-03-14", "2025-03-14"),
+        ("2025-03-14T08:30:00Z", "2025-03-14"),
+        ("", None),
+        ("recently", None),
+        ("2025-02-30", None),
+        ("yesterday", None),
+    ],
+)
+def test_posted_date_accepts_only_valid_iso_source_dates(source_date, expected):
+    job = normalize_tavily_response({"results": [
+        {
+            "title": "Engineer",
+            "url": "https://example.com/role",
+            "content": "Role details",
+            "published_date": source_date,
+        }
+    ]}).jobs[0]
+    assert job.posted_date == expected
 
 
 def test_normalize_empty_results():

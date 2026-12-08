@@ -1,6 +1,9 @@
 """Job search tool with clear handling for unavailable search services."""
 
 import logging
+import re
+from datetime import date, datetime
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -12,6 +15,95 @@ from app.schemas import JobPosting, JobSearchResponse
 
 logger = logging.getLogger(__name__)
 TAVILY_SEARCH_URL = "https://api.tavily.com/search"
+
+
+def normalize_job_url(url: str) -> str:
+    """Drop fragments and common tracking parameters for duplicate checks."""
+    parsed = urlsplit(url.strip())
+    query = [
+        (key, value)
+        for key, value in parse_qsl(parsed.query, keep_blank_values=True)
+        if not key.casefold().startswith("utm_")
+        and key.casefold() not in {"fbclid", "gclid", "dclid", "mc_cid", "mc_eid"}
+    ]
+    return urlunsplit((parsed.scheme.casefold(), parsed.netloc.casefold(), parsed.path, urlencode(query), ""))
+
+
+def _job_identity(title: str, company: str | None) -> tuple[str, str]:
+    clean = lambda value: re.sub(r"[^a-z0-9]+", " ", (value or "").casefold()).strip()
+    return clean(title), clean(company)
+
+
+def _source_remote_status(result: dict) -> str | None:
+    explicit = result.get("remote_status")
+    if isinstance(explicit, str) and explicit.casefold() in {"remote", "hybrid", "onsite", "on-site"}:
+        return "onsite" if explicit.casefold() == "on-site" else explicit.casefold()
+
+    def classify(text: str, *, location: bool = False) -> str | None:
+        value = text.casefold()
+        statuses = {
+            "remote": bool(re.search(r"\bremote\b", value)),
+            "hybrid": bool(re.search(r"\bhybrid\b", value)),
+            "onsite": bool(re.search(r"\b(?:on[- ]site|onsite)\b", value)),
+        }
+        present = [status for status, found in statuses.items() if found]
+        negated = re.search(
+            r"\b(?:not|no|non)\s+(?:fully\s+)?(?:remote|hybrid|on[- ]site|onsite)\b|"
+            r"\b(?:remote|hybrid)\s+(?:work\s+)?(?:is\s+)?(?:not|unavailable|prohibited)\b",
+            value,
+        )
+        if negated or len(present) != 1:
+            return None
+        return present[0]
+
+    location = result.get("location")
+    if isinstance(location, str):
+        if re.search(r"\b(?:remote|hybrid|on[- ]site|onsite)\b", location.casefold()):
+            location_status = classify(location)
+            content = result.get("content")
+            if isinstance(content, str):
+                content_lower = content.casefold()
+                if re.search(
+                    r"\b(?:not|no|non)\s+(?:fully\s+)?(?:remote|hybrid|on[- ]site|onsite)\b|"
+                    r"\b(?:remote|hybrid)\s+(?:work\s+)?(?:is\s+)?(?:not|unavailable|prohibited)\b",
+                    content_lower,
+                ):
+                    return None
+                stated = re.search(
+                    r"\b(?:role|position|job|work arrangement)\s+(?:is\s+)?(remote|hybrid|on[- ]site|onsite)\b|"
+                    r"\b(remote|hybrid|on[- ]site|onsite)\s+(?:role|position|job)\b",
+                    content_lower,
+                )
+                if stated:
+                    stated_value = stated.group(1) or stated.group(2)
+                    stated_status = "onsite" if stated_value in {"on-site", "onsite"} else stated_value
+                    if location_status != stated_status:
+                        return None
+            return location_status
+        status = classify(location, location=True)
+        if status:
+            return status
+    content = result.get("content")
+    if isinstance(content, str):
+        return classify(content)
+    return None
+
+
+def _source_posted_date(result: dict) -> str | None:
+    """Accept only calendar-valid ISO dates or ISO timestamps from date fields."""
+    for key in ("posted_date", "published_date"):
+        value = result.get(key)
+        if not isinstance(value, str) or not value.strip():
+            continue
+        normalized = value.strip()
+        try:
+            return date.fromisoformat(normalized).isoformat()
+        except ValueError:
+            try:
+                return datetime.fromisoformat(normalized.replace("Z", "+00:00")).date().isoformat()
+            except ValueError:
+                continue
+    return None
 
 
 def _is_tavily_error_response(response: object) -> bool:
@@ -29,6 +121,7 @@ def normalize_tavily_response(response: dict) -> JobSearchResponse:
 
     jobs: list[JobPosting] = []
     seen_urls: set[str] = set()
+    seen_jobs: set[tuple[str, str]] = set()
     results = response.get("results", []) if isinstance(response, dict) else []
     if not isinstance(results, list):
         return JobSearchResponse(jobs=jobs)
@@ -43,7 +136,8 @@ def normalize_tavily_response(response: dict) -> JobSearchResponse:
         )
         if not all(isinstance(value, str) and value.strip() for value in (title, url, description)):
             continue
-        if url in seen_urls:
+        identity = _job_identity(title, result.get("company"))
+        if normalize_job_url(url) in seen_urls or identity in seen_jobs:
             continue
         try:
             job = JobPosting(
@@ -53,10 +147,13 @@ def normalize_tavily_response(response: dict) -> JobSearchResponse:
                 company=result.get("company"),
                 location=result.get("location"),
                 required_skills=result.get("required_skills", []),
+                posted_date=_source_posted_date(result),
+                remote_status=_source_remote_status(result),
             )
         except (TypeError, ValueError):
             continue
-        seen_urls.add(url)
+        seen_urls.add(normalize_job_url(url))
+        seen_jobs.add(identity)
         jobs.append(job)
 
     return JobSearchResponse(jobs=jobs)

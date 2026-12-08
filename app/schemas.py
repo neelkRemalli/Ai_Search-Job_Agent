@@ -21,6 +21,8 @@ class JobPosting(BaseModel):
     url: str
     description: str
     required_skills: list[str] = Field(default_factory=list)
+    posted_date: str | None = None
+    remote_status: str | None = None
 
 
 class JobSearchResponse(BaseModel):

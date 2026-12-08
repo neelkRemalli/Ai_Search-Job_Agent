@@ -107,6 +107,8 @@
       meta.className = "job-meta";
       if (job.company) addText(meta, "span", "", job.company);
       if (job.location) addText(meta, "span", "", job.location);
+      if (job.posted_date) addText(meta, "span", "", `Posted ${job.posted_date}`);
+      if (job.remote_status) addText(meta, "span", "", job.remote_status);
       if (meta.childNodes.length) card.append(meta);
       if (job.description) addText(card, "p", "job-description", job.description);
       if (Array.isArray(job.required_skills) && job.required_skills.length) {
@@ -123,7 +125,7 @@
           link.href = source.href;
           link.target = "_blank";
           link.rel = "noopener noreferrer";
-          link.textContent = "View original listing ↗";
+          link.textContent = "Original listing ↗";
           card.append(link);
         }
       } catch (_) {

@@ -22,6 +22,8 @@ from pydantic import BaseModel
 from app.config import get_settings
 from app.schemas import JobPosting, JobSearchRequest
 from app.service import ServiceError, run_agent, run_agent_with_tool_results
+from app.service import requested_result_count
+from app.tools import normalize_job_url, _job_identity
 
 logger = logging.getLogger("app.api")
 logging.basicConfig(
@@ -149,12 +151,13 @@ async def root() -> HTMLResponse:
 
 
 def _parse_ui_results(
-    tool_results: list[str], final_answer: str
+    tool_results: list[str], final_answer: str, limit: int = 5
 ) -> UISearchResponse:
     """Read validated listings from the actual search tool output, not model prose."""
 
     jobs: list[JobPosting] = []
     seen_urls: set[str] = set()
+    seen_jobs: set[tuple[str, str]] = set()
     skipped_postings = False
     saw_job_payload = False
     messages: list[str] = []
@@ -198,10 +201,14 @@ def _parse_ui_results(
                 except ValueError:
                     skipped_postings = True
                     continue
-                if job.url in seen_urls:
+                identity = _job_identity(job.title, job.company)
+                normalized_url = normalize_job_url(job.url)
+                if normalized_url in seen_urls or identity in seen_jobs:
                     continue
-                seen_urls.add(job.url)
-                jobs.append(job)
+                seen_urls.add(normalized_url)
+                seen_jobs.add(identity)
+                if len(jobs) < limit:
+                    jobs.append(job)
             except (TypeError, ValueError):
                 skipped_postings = True
 
@@ -255,7 +262,7 @@ def _enforce_ui_rate_limit(request: Request) -> None:
         ui_rate_limit_counts[key] = count + 1
 
 
-@app.post("/ui/search", response_model=UISearchResponse)
+@app.post("/ui/search", response_model=UISearchResponse, response_model_exclude_none=True)
 async def ui_search(
     request: JobSearchRequest, http_request: Request
 ) -> UISearchResponse:
@@ -283,7 +290,7 @@ async def ui_search(
             status_code=500,
             detail="The job search could not be completed. Please try again.",
         ) from exc
-    return _parse_ui_results(tool_results, answer)
+    return _parse_ui_results(tool_results, answer, requested_result_count(request.query))
 
 
 @app.post("/jobs/search", response_model=JobSearchAPIResponse)

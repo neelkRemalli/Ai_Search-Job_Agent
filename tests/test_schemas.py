@@ -32,6 +32,8 @@ def valid_job(**overrides):
         "url": "https://example.com/jobs/1",
         "description": "Build systems",
         "required_skills": ["Python"],
+        "posted_date": None,
+        "remote_status": None,
     }
     values.update(overrides)
     return values
