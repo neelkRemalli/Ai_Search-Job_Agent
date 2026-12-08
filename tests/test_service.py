@@ -1,32 +1,35 @@
+from types import SimpleNamespace
+from unittest.mock import Mock
+
 import pytest
 
-from app.service import JobResearchService, ServiceError
+from app.service import ServiceError, run_agent
 
 
-class FakeAgent:
-    def __init__(self, result=None, error=None):
-        self.result = result
-        self.error = error
+def test_run_agent_returns_final_answer(monkeypatch):
+    invoke = Mock(return_value={"messages": [SimpleNamespace(content="Found roles.")]})
+    monkeypatch.setattr("app.service.agent.invoke", invoke)
 
-    def invoke(self, _):
-        if self.error:
-            raise self.error
-        return self.result
-
-
-def test_service_success():
-    service = JobResearchService(FakeAgent({"messages": [{"content": "Found roles."}]}))
-    assert service.ask("find jobs") == "Found roles."
+    assert run_agent("  find jobs  ") == "Found roles."
+    invoke.assert_called_once_with(
+        {"messages": [{"role": "user", "content": "find jobs"}]}
+    )
 
 
-def test_service_failure_is_safe():
-    service = JobResearchService(FakeAgent(error=RuntimeError("internal secret")))
-    with pytest.raises(ServiceError) as error:
-        service.ask("find jobs")
+@pytest.mark.parametrize("user_request", ["", "  "])
+def test_run_agent_rejects_empty_request(monkeypatch, user_request):
+    invoke = Mock()
+    monkeypatch.setattr("app.service.agent.invoke", invoke)
+    with pytest.raises(ValueError, match="provide a request"):
+        run_agent(user_request)
+    invoke.assert_not_called()
+
+
+def test_run_agent_wraps_agent_failure(monkeypatch):
+    monkeypatch.setattr(
+        "app.service.agent.invoke", Mock(side_effect=RuntimeError("internal secret"))
+    )
+
+    with pytest.raises(ServiceError, match="request failed") as error:
+        run_agent("find jobs")
     assert "internal secret" not in str(error.value)
-
-
-@pytest.mark.parametrize("message", ["", "  "])
-def test_empty_request_rejected(message):
-    with pytest.raises(ValueError, match="enter a message"):
-        JobResearchService(FakeAgent()).ask(message)

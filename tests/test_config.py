@@ -1,37 +1,46 @@
 import pytest
-from pydantic import SecretStr, ValidationError
+from pydantic import SecretStr
 
-from app.config import ConfigurationError, Settings, get_settings
+from app.config import DEFAULT_GROQ_MODEL, Settings, get_settings
 
 
 def test_settings_default_and_custom_model():
     default = Settings(groq_api_key="g", tavily_api_key="t")
-    assert default.groq_model == "openai/gpt-oss-20b"
+    assert default.groq_model == DEFAULT_GROQ_MODEL
     assert isinstance(default.groq_api_key, SecretStr)
-    assert Settings(groq_api_key="g", tavily_api_key="t", groq_model="custom").groq_model == "custom"
+    assert Settings(
+        groq_api_key="g", tavily_api_key="t", groq_model="custom"
+    ).groq_model == "custom"
 
 
-def test_settings_validate_empty_keys():
-    with pytest.raises(ValidationError):
-        Settings(groq_api_key="", tavily_api_key="t")
+@pytest.mark.parametrize(
+    ("groq_key", "tavily_key", "missing"),
+    [(None, None, ["GROQ_API_KEY", "TAVILY_API_KEY"]), (None, "t", ["GROQ_API_KEY"]), ("g", None, ["TAVILY_API_KEY"])],
+)
+def test_missing_api_keys(monkeypatch, groq_key, tavily_key, missing):
+    if groq_key is None:
+        monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    else:
+        monkeypatch.setenv("GROQ_API_KEY", groq_key)
+    if tavily_key is None:
+        monkeypatch.delenv("TAVILY_API_KEY", raising=False)
+    else:
+        monkeypatch.setenv("TAVILY_API_KEY", tavily_key)
 
-
-def test_missing_api_keys(monkeypatch):
-    monkeypatch.delenv("GROQ_API_KEY", raising=False)
-    monkeypatch.delenv("TAVILY_API_KEY", raising=False)
-    get_settings.cache_clear()
-    with pytest.raises(ConfigurationError, match="GROQ_API_KEY"):
+    with pytest.raises(ValueError) as error:
         get_settings()
-    get_settings.cache_clear()
+    for key in missing:
+        assert key in str(error.value)
 
 
 def test_get_settings_from_environment(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "g")
     monkeypatch.setenv("TAVILY_API_KEY", "t")
     monkeypatch.delenv("GROQ_MODEL", raising=False)
-    get_settings.cache_clear()
-    assert get_settings().groq_model == "openai/gpt-oss-20b"
+    settings = get_settings()
+    assert settings.groq_api_key.get_secret_value() == "g"
+    assert settings.tavily_api_key.get_secret_value() == "t"
+    assert settings.groq_model == DEFAULT_GROQ_MODEL
+
     monkeypatch.setenv("GROQ_MODEL", "custom")
-    get_settings.cache_clear()
     assert get_settings().groq_model == "custom"
-    get_settings.cache_clear()

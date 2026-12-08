@@ -1,15 +1,21 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+
+class JobSearchRequest(BaseModel):
+    """A job search request submitted by a user."""
+
+    query: str = Field(min_length=1)
 
 
 class JobPosting(BaseModel):
     """A job posting returned by a job search."""
 
     title: str
-    company: str
-    location: str
+    company: str | None = None
+    location: str | None = None
     url: str
     description: str
-    required_skills: list[str]
+    required_skills: list[str] = Field(default_factory=list)
 
 
 class JobSearchResponse(BaseModel):
