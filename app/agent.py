@@ -22,6 +22,8 @@ def create_job_agent():
     model = ChatGroq(
         model=settings.groq_model,
         api_key=settings.groq_api_key.get_secret_value(),
+        timeout=settings.groq_timeout_seconds,
+        max_retries=settings.groq_max_retries,
     )
     return create_agent(
         model=model,

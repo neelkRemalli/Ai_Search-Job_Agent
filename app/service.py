@@ -1,4 +1,8 @@
+import logging
+
 from app.agent import agent
+
+logger = logging.getLogger(__name__)
 
 
 class ServiceError(Exception):
@@ -27,6 +31,7 @@ def run_agent(user_request: str) -> str:
 
     except Exception as exc:
         # Hide internal failures behind a safe service-level error.
+        logger.error("Agent invocation failed error_type=%s", type(exc).__name__)
         raise ServiceError(
             "The agent request failed. Please try again."
         ) from exc

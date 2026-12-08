@@ -1,10 +1,17 @@
 """Job search tool with clear handling for unavailable search services."""
 
+import logging
+
+import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 from langchain.tools import tool
-from langchain_tavily import TavilySearch
 
 from app.config import get_settings
 from app.schemas import JobPosting, JobSearchResponse
+
+logger = logging.getLogger(__name__)
+TAVILY_SEARCH_URL = "https://api.tavily.com/search"
 
 
 def _is_tavily_error_response(response: object) -> bool:
@@ -55,14 +62,23 @@ def normalize_tavily_response(response: dict) -> JobSearchResponse:
     return JobSearchResponse(jobs=jobs)
 
 
-def _make_search_client() -> TavilySearch:
-    """Build the Tavily client when a search is requested."""
+def _make_search_client(max_retries: int) -> requests.Session:
+    """Build a Tavily HTTP session with bounded retries."""
 
-    settings = get_settings()
-    return TavilySearch(
-        max_results=5,
-        tavily_api_key=settings.tavily_api_key.get_secret_value(),
+    retry = Retry(
+        total=max_retries,
+        connect=max_retries,
+        read=max_retries,
+        status=max_retries,
+        backoff_factor=0.25,
+        status_forcelist=(429, 500, 502, 503, 504),
+        allowed_methods=frozenset({"POST"}),
+        respect_retry_after_header=True,
+        raise_on_status=False,
     )
+    session = requests.Session()
+    session.mount("https://", HTTPAdapter(max_retries=retry))
+    return session
 
 
 @tool
@@ -74,11 +90,27 @@ def search_jobs(query: str) -> str:
         return "Please provide a job search query."
 
     try:
-        response = _make_search_client().invoke({"query": cleaned_query})
+        settings = get_settings()
+        with _make_search_client(settings.tavily_max_retries) as client:
+            response = client.post(
+                TAVILY_SEARCH_URL,
+                headers={
+                    "Authorization": (
+                        "Bearer " + settings.tavily_api_key.get_secret_value()
+                    ),
+                    "Content-Type": "application/json",
+                },
+                json={"query": cleaned_query, "max_results": 5},
+                timeout=settings.tavily_timeout_seconds,
+                allow_redirects=False,
+            )
+            response.raise_for_status()
+            response = response.json()
     except Exception as exc:
         # Do not return credentials or a traceback to the caller. Search results
         # should never be invented when the upstream service is unavailable.
         error_name = type(exc).__name__
+        logger.warning("Tavily request failed error_type=%s", error_name)
         return (
             "Job search is temporarily unavailable because the search service "
             f"could not be reached ({error_name}). Please try again later."

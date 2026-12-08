@@ -5,15 +5,15 @@ requires-python = ">=3.12"
 dependencies = [
     "langchain",
     "langchain-groq",
-    "langchain-tavily",
     "pydantic",
     "python-dotenv",
     "fastapi",
     "uvicorn",
+    "requests",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest"]
+dev = ["pytest", "httpx"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
