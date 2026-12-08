@@ -32,6 +32,18 @@ async def test_health_is_public_and_returns_request_id(client):
 
 
 @pytest.mark.anyio
+async def test_root_returns_welcome_and_endpoint_paths(client):
+    response = await client.get("/")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "message": "Welcome to the AI Job Research Agent",
+        "docs": "/docs",
+        "health": "/health",
+    }
+
+
+@pytest.mark.anyio
 async def test_search_jobs_returns_answer_json(client, monkeypatch):
     calls = []
     monkeypatch.setattr(

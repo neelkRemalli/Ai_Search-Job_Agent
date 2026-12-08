@@ -125,6 +125,17 @@ async def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+@app.get("/")
+async def root() -> dict[str, str]:
+    """Return a welcome message and links to the API documentation and health check."""
+
+    return {
+        "message": "Welcome to the AI Job Research Agent",
+        "docs": "/docs",
+        "health": "/health",
+    }
+
+
 @app.post("/jobs/search", response_model=JobSearchAPIResponse)
 async def search_jobs(
     request: JobSearchRequest,
